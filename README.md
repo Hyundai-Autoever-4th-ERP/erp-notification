@@ -15,34 +15,14 @@
 
 ## 로컬 실행과 Swagger
 
-JDK 25, Docker, Node.js 18 이상을 사용한다. 첫 번째 터미널에서 PostgreSQL과 테스트 토큰 발급기를 실행한다.
+JDK 25와 PostgreSQL을 사용한다. 로컬 Auth와 같은 `JWT_SECRET`을 실행 환경에 설정한 뒤 앱을 시작한다. 키는 UTF-8 기준 32바이트 이상이어야 한다. 테스트는 전용 키를 사용한다.
 
 ```sh
 docker compose up -d
-node scripts/local-swagger-auth.mjs
+./gradlew test
+./gradlew bootRun
 ```
 
-두 번째 터미널에서 앱을 실행한다.
+Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8086/swagger-ui/index.html)의 **Authorize**에 입력한다. 서명, 만료 시각, `tokenType=ACCESS`와 사번(`sub`)을 검사한다.
 
-```sh
-AUTH_JWKS_URI=http://127.0.0.1:18086/internal/auth/jwks \
-NOTIFICATION_PUBLISHERS=local-sales SERVER_ADDRESS=127.0.0.1 ./gradlew bootRun
-```
-
-[로컬 Swagger](http://localhost:8086/swagger-ui/index.html)의 **Authorize**에 역할별 토큰을 입력해 아래 순서로 확인한다.
-
-1. `NOTIFICATION_PUBLISHER`로 아래 이벤트를 접수한다. 같은 요청을 두 번 보내도 알림은 한 건이다.
-2. `BRANCH_STAFF`로 바꿔 내 목록을 조회한다. 테스트 사번은 `DEMO-001`이다. 응답의 `id`로 읽음 처리하면 `readAt`에 최초 시각이 반환된다.
-
-```json
-{
-  "eventId": "demo-so-001-approved",
-  "type": "SO_APPROVED",
-  "recipientEmployeeNumber": "DEMO-001",
-  "sourceType": "SO",
-  "sourceId": "SO-001",
-  "occurredAt": "2026-11-27T09:00:00+09:00"
-}
-```
-
-로컬 DB는 `localhost:15436/noti_db`를 사용한다. DB가 실행 중이면 `./gradlew test`로 검증할 수 있다. 내부 이벤트 접수는 발신 JWT의 역할이 `NOTIFICATION_PUBLISHER`이고 `sub`가 `NOTIFICATION_PUBLISHERS`에 포함될 때 허용한다. 기본 허용 목록은 비어 있으며, 실제 서비스 토큰 규격은 Auth 담당자와 협의 중이다. [인증 설정](src/main/java/erp/notification/config/NotificationSecurity.java)
+내부 이벤트 접수는 `NOTIFICATION_PUBLISHER` 역할과 `NOTIFICATION_PUBLISHERS`에 등록된 주체가 모두 필요하다. 직원 로그인 토큰은 사용할 수 없다.

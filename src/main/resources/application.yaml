@@ -1,11 +1,6 @@
 spring:
   application:
     name: erp-notification
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/internal/auth/jwks}
   sql:
     init:
       mode: always
