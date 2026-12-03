@@ -1,0 +1,98 @@
+package erp.notification;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@TestPropertySource("classpath:test-auth.properties")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class NotificationResponseFormatTest {
+    @LocalServerPort
+    private int port;
+
+    @Value("${JWT_SECRET}")
+    private String secret;
+
+    @Autowired
+    private ObjectMapper mapper;
+
+    private final HttpClient client = HttpClient.newHttpClient();
+
+    @Test
+    void returnsPageInsideData() throws Exception {
+        JsonNode result = get("/api/v1/notifications", staffToken(), 200);
+        assertThat(result.required("success").booleanValue()).isTrue();
+        assertThat(result.required("error").isNull()).isTrue();
+        assertThat(result.at("/data/content").isArray()).isTrue();
+        assertThat(result.at("/data/totalElements").longValue()).isZero();
+    }
+
+    @Test
+    void wrapsAuthenticationPermissionAndInputErrors() throws Exception {
+        String token = staffToken();
+        assertError(get("/api/v1/notifications", null, 401), "UNAUTHORIZED");
+        assertError(get("/api/v1/notifications/admin", token, 403), "FORBIDDEN");
+        assertError(get("/api/v1/notifications?page=-1", token, 400), "INVALID_REQUEST");
+    }
+
+    @Test
+    void publishesWrappedSchemasInOpenApi() throws Exception {
+        JsonNode spec = get("/v3/api-docs", null, 200);
+        JsonNode responses = spec.get("paths").get("/api/v1/notifications").get("get").get("responses");
+        assertResponseSchema(spec, responses.get("200"));
+        assertResponseSchema(spec, responses.get("401"));
+    }
+
+    private void assertError(JsonNode result, String code) {
+        assertThat(result.required("success").booleanValue()).isFalse();
+        assertThat(result.required("data").isNull()).isTrue();
+        assertThat(result.at("/error/code").asString()).isEqualTo(code);
+        assertThat(result.at("/error/message").asString()).isNotBlank();
+    }
+
+    private JsonNode get(String path, String token, int status) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(status);
+        return mapper.readTree(response.body());
+    }
+
+    private String staffToken() throws Exception {
+        var claims = new JWTClaimsSet.Builder().subject(UUID.randomUUID().toString())
+                .claim("role", "BRANCH_STAFF").claim("tokenType", "ACCESS")
+                .expirationTime(Date.from(Instant.now().plusSeconds(300))).build();
+        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS512), claims);
+        jwt.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
+        return jwt.serialize();
+    }
+
+    private void assertResponseSchema(JsonNode spec, JsonNode response) {
+        JsonNode media = response.required("content").properties().iterator().next().getValue();
+        String ref = media.required("schema").required("$ref").asString();
+        JsonNode properties = spec.at(ref.substring(1)).required("properties");
+        assertThat(properties.has("success") && properties.has("data") && properties.has("error")).isTrue();
+    }
+}

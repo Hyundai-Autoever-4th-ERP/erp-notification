@@ -1,8 +1,9 @@
 package erp.notification.config;
 
-import erp.notification.exception.ApiError;
+import erp.notification.dto.ApiResult;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Set;
@@ -36,6 +37,7 @@ class NotificationSecurity {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/notifications/admin").hasRole("ADMIN")
@@ -69,6 +71,6 @@ class NotificationSecurity {
             throws IOException {
         res.setStatus(status);
         res.setContentType("application/json;charset=UTF-8");
-        mapper.writeValue(res.getOutputStream(), new ApiError(code, message));
+        mapper.writeValue(res.getOutputStream(), ApiResult.failure(code, message));
     }
 }
