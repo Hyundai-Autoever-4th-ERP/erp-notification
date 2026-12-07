@@ -40,3 +40,9 @@ Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 S
 ```json
 {"success":false,"data":null,"error":{"code":"UNAUTHORIZED","message":"유효한 액세스 토큰이 필요합니다."}}
 ```
+
+## 구매 발주 확정 알림 연동 검증
+
+격리된 로컬 DB에 테스트용 DRAFT 발주를 만든 뒤 `python3 scripts/check-confirmed-order.py 발주번호`를 실행한다. 스크립트는 해당 발주를 실제로 확정한다. 환경 변수 `BUYER_TOKEN`은 확정 권한이 있는 직원, `RECIPIENT_TOKEN`은 발주 작성자, `PUBLISHER_TOKEN`은 발신 허용 목록에 있는 구매 서비스의 ACCESS 토큰을 사용한다. 구매와 알림 주소는 `PROCUREMENT_URL`, `NOTIFICATION_URL`로 지정할 수 있다.
+
+스크립트는 저장된 확정 시각을 읽어 같은 이벤트를 두 번 전송한 뒤 작성자의 알림함에서 해당 발주 알림을 센다. 이 검증에서는 발주 작성자를 수신자로 정했다. 구매 측 자동 발행은 별도다. 구매 측은 확정과 같은 트랜잭션에 발송할 이벤트를 기록하고, 커밋 후 내부 접수 API로 전송한다. 재시도할 때는 최초의 이벤트 ID(`PO_CONFIRMED:<발주번호>`), 수신자, 확정 시각(오프셋 포함, 마이크로초 정밀도)을 유지한다. 알림 장애로 이미 확정한 발주가 취소되어서는 안 된다.
