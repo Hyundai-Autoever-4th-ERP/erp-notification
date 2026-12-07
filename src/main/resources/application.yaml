@@ -1,6 +1,9 @@
 spring:
   application:
     name: erp-notification
+  sql:
+    init:
+      mode: always
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:15436}/noti_db}
     username: ${SPRING_DATASOURCE_USERNAME:noti_app}
