@@ -14,4 +14,5 @@ spring:
       ddl-auto: validate
 
 server:
+  forward-headers-strategy: none
   port: ${SERVER_PORT:8086}

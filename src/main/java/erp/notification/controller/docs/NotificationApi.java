@@ -14,8 +14,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import java.security.Principal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,7 +33,7 @@ public interface NotificationApi {
             content = @Content(schema = @Schema(implementation = ApiResult.class)))
     @GetMapping("/api/v1/notifications")
     @Operation(summary = "내 알림 목록", description = "최신순으로 조회합니다. read를 생략하면 읽음 여부와 관계없이 반환합니다.")
-    ApiResult<NotificationPage> mine(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) Boolean read,
+    ApiResult<NotificationPage> mine(Principal principal, @RequestParam(required = false) Boolean read,
                                  @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size);
 
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true)
@@ -58,7 +57,7 @@ public interface NotificationApi {
             content = @Content(schema = @Schema(implementation = ApiResult.class)))
     @PatchMapping("/api/v1/notifications/{id}/read")
     @Operation(summary = "내 알림 읽음 처리", description = "반복 호출해도 처음 읽은 시각을 유지합니다.")
-    ApiResult<NotificationResponse> markRead(@PathVariable long id, @AuthenticationPrincipal Jwt jwt);
+    ApiResult<NotificationResponse> markRead(@PathVariable long id, Principal principal);
 
     @ApiResponse(responseCode = "400", description = "요청 값 오류",
             content = @Content(schema = @Schema(implementation = ApiResult.class)))

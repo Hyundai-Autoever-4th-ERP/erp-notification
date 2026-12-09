@@ -7,9 +7,8 @@ import erp.notification.dto.EventReceipt;
 import erp.notification.dto.NotificationEvent;
 import erp.notification.dto.NotificationPage;
 import erp.notification.dto.NotificationResponse;
-import erp.notification.exception.NotificationError;
 import erp.notification.service.NotificationService;
-import org.springframework.security.oauth2.jwt.Jwt;
+import java.security.Principal;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -21,8 +20,8 @@ public class NotificationController implements NotificationApi {
     }
 
     @Override
-    public ApiResult<NotificationPage> mine(Jwt jwt, Boolean read, int page, int size) {
-        return ApiResult.success(notificationService.list(employeeNumber(jwt), null, read, page, size));
+    public ApiResult<NotificationPage> mine(Principal principal, Boolean read, int page, int size) {
+        return ApiResult.success(notificationService.list(principal.getName(), null, read, page, size));
     }
 
     @Override
@@ -32,20 +31,12 @@ public class NotificationController implements NotificationApi {
     }
 
     @Override
-    public ApiResult<NotificationResponse> markRead(long id, Jwt jwt) {
-        return ApiResult.success(notificationService.markRead(id, employeeNumber(jwt)));
+    public ApiResult<NotificationResponse> markRead(long id, Principal principal) {
+        return ApiResult.success(notificationService.markRead(id, principal.getName()));
     }
 
     @Override
     public ApiResult<EventReceipt> accept(NotificationEvent event) {
         return ApiResult.success(notificationService.accept(event));
-    }
-
-    private String employeeNumber(Jwt jwt) {
-        String employeeNumber = jwt.getSubject();
-        if (employeeNumber == null || employeeNumber.isBlank()) {
-            throw NotificationError.unauthorized();
-        }
-        return employeeNumber;
     }
 }
