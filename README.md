@@ -15,15 +15,17 @@
 
 ## 로컬 실행과 Swagger
 
-JDK 25와 PostgreSQL을 사용한다. 로컬 Auth와 같은 `JWT_SECRET`을 실행 환경에 설정한 뒤 앱을 시작한다. 키는 UTF-8 기준 32바이트 이상이어야 한다. 테스트는 전용 키를 사용한다.
+JDK 25와 PostgreSQL을 사용한다. 외부 요청은 Gateway에서 액세스 토큰 검증을 거친다. 서비스는 Gateway 또는 구성된 내부 서비스의 TCP 연결을 신뢰하고 원본 ACCESS 토큰의 사번과 역할로 업무 권한을 판단한다. 서비스 자체에는 JWT 서명 키가 필요하지 않다.
+
+`GATEWAY_PEER`의 기본값은 `gateway`이고, 직접 호출을 허용하는 `TRUSTED_SERVICE_PEERS`의 기본값은 `erp-procurement,erp-inventory`이다. 빈 목록이면 Gateway만 허용한다. 허용된 호출 서비스는 이미 인증된 요청의 토큰만 전달해야 한다. 로컬에서 Gateway와 서비스를 같은 호스트에서 실행할 때만 Gateway 주소를 `127.0.0.1`로 설정한다.
 
 ```sh
 docker compose up -d
 ./gradlew test
-./gradlew bootRun
+GATEWAY_PEER=127.0.0.1 ./gradlew bootRun
 ```
 
-Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8086/swagger-ui/index.html)의 **Authorize**에 입력한다. 서명, 만료 시각, `tokenType=ACCESS`와 사번(`sub`)을 검사한다.
+Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8080/swagger-ui/index.html)의 **Authorize**에 입력한다. Gateway가 서명·만료를 검증한다. 도메인 서비스는 전달된 사번과 역할을 사용한다.
 
 내부 이벤트 접수는 `NOTIFICATION_PUBLISHER` 역할과 `NOTIFICATION_PUBLISHERS`에 등록된 주체가 모두 필요하다. 직원 로그인 토큰은 사용할 수 없다.
 
@@ -46,3 +48,5 @@ Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 S
 격리된 로컬 DB에 테스트용 DRAFT 발주를 만든 뒤 `python3 scripts/check-confirmed-order.py 발주번호`를 실행한다. 스크립트는 해당 발주를 실제로 확정한다. 환경 변수 `BUYER_TOKEN`은 확정 권한이 있는 직원, `RECIPIENT_TOKEN`은 발주 작성자, `PUBLISHER_TOKEN`은 발신 허용 목록에 있는 구매 서비스의 ACCESS 토큰을 사용한다. 구매와 알림 주소는 `PROCUREMENT_URL`, `NOTIFICATION_URL`로 지정할 수 있다.
 
 스크립트는 저장된 확정 시각을 읽어 같은 이벤트를 두 번 전송한 뒤 작성자의 알림함에서 해당 발주 알림을 센다. 이 검증에서는 발주 작성자를 수신자로 정했다. 구매 측 자동 발행은 별도다. 구매 측은 확정과 같은 트랜잭션에 발송할 이벤트를 기록하고, 커밋 후 내부 접수 API로 전송한다. 재시도할 때는 최초의 이벤트 ID(`PO_CONFIRMED:<발주번호>`), 수신자, 확정 시각(오프셋 포함, 마이크로초 정밀도)을 유지한다. 알림 장애로 이미 확정한 발주가 취소되어서는 안 된다.
+
+내부 발신자는 개발 Compose에서 `http://erp-notification:8086/internal/notifications/events`로 직접 호출할 수 있다. 직접 발신용 서비스 토큰의 `sub`는 호출 서비스의 등록된 DNS 이름(예: `erp-procurement`)과 일치해야 한다. 기존 Gateway 내부 경로도 지원한다. Notification은 `NOTIFICATION_PUBLISHER` 역할과 `NOTIFICATION_PUBLISHERS` 발신자 목록을 모두 확인한다. 허용 목록은 토큰을 발급하지 않는다.
