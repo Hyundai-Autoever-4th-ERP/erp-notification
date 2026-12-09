@@ -15,7 +15,7 @@
 
 ## 로컬 실행과 Swagger
 
-JDK 25와 PostgreSQL을 사용한다. 로컬 Auth와 같은 `JWT_SECRET`을 실행 환경에 설정한 뒤 앱을 시작한다. 키는 UTF-8 기준 32바이트 이상이어야 한다. 테스트는 전용 키를 사용한다.
+JDK 25와 PostgreSQL을 사용한다. 서비스는 요청의 Bearer 토큰을 Gateway에 전달하고, 검증된 사용자와 역할로 업무 권한을 판단한다. 로컬 Gateway의 기본 검증 주소는 `http://127.0.0.1:8080/internal/access-identity`이며 컨테이너에서는 `GATEWAY_IDENTITY_URL`로 내부 주소를 설정한다. 서비스 자체에는 JWT 서명 키가 필요하지 않다.
 
 ```sh
 docker compose up -d

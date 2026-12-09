@@ -10,14 +10,13 @@ import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthentication;
+import org.springframework.security.oauth2.server.resource.introspection.OpaqueTokenIntrospector;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import tools.jackson.databind.ObjectMapper;
@@ -28,7 +27,7 @@ class NotificationSecurity {
     private static final String[] USER_ROLES = {"ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"};
 
     @Bean
-    SecurityFilterChain notificationChain(HttpSecurity http, ObjectMapper mapper,
+    SecurityFilterChain notificationChain(HttpSecurity http, ObjectMapper mapper, OpaqueTokenIntrospector gatewayIdentity,
             @Value("${NOTIFICATION_PUBLISHERS:}") Set<String> publishers) throws Exception {
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Bearer");
@@ -45,7 +44,7 @@ class NotificationSecurity {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/notifications/*/read").hasAnyRole(USER_ROLES)
                         .requestMatchers(HttpMethod.POST, "/internal/notifications/events")
                         .access((authentication, context) -> new AuthorizationDecision(
-                                authentication.get() instanceof JwtAuthenticationToken token
+                                authentication.get() instanceof BearerTokenAuthentication token
                                         && publishers.contains(token.getName())
                                         && token.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_NOTIFICATION_PUBLISHER"))))
                         .anyRequest().denyAll())
@@ -53,18 +52,8 @@ class NotificationSecurity {
                         .accessDeniedHandler((req, res, ex) -> write(mapper, res, 403, "FORBIDDEN", "요청 권한이 없습니다.")))
                 .oauth2ResourceServer(resource -> resource
                         .authenticationEntryPoint(unauthorized)
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter())))
+                        .opaqueToken(opaque -> opaque.introspector(gatewayIdentity)))
                 .build();
-    }
-
-    private JwtAuthenticationConverter roleConverter() {
-        JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
-        roles.setAuthoritiesClaimName("role");
-        roles.setAuthorityPrefix("ROLE_");
-
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(roles);
-        return converter;
     }
 
     private static void write(ObjectMapper mapper, HttpServletResponse res, int status, String code, String message)

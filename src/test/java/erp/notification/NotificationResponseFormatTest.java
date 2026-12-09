@@ -1,21 +1,16 @@
 package erp.notification;
 
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.MACSigner;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
+import erp.notification.config.GatewayStub;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.junit.jupiter.api.AfterAll;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.Date;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.TestPropertySource;
@@ -25,14 +20,23 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@TestPropertySource(locations = "classpath:test-auth.properties", properties = "NOTIFICATION_PUBLISHERS=test-publisher")
+@TestPropertySource(properties = "NOTIFICATION_PUBLISHERS=test-publisher")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class NotificationResponseFormatTest {
     @LocalServerPort
     private int port;
 
-    @Value("${JWT_SECRET}")
-    private String secret;
+    private static final GatewayStub gateway = new GatewayStub();
+
+    @DynamicPropertySource
+    static void gatewayUrl(DynamicPropertyRegistry properties) {
+        properties.add("GATEWAY_IDENTITY_URL", gateway::url);
+    }
+
+    @AfterAll
+    static void stopGateway() {
+        gateway.close();
+    }
 
     @Autowired
     private ObjectMapper mapper;
@@ -55,6 +59,8 @@ class NotificationResponseFormatTest {
     void wrapsAuthenticationPermissionAndInputErrors() throws Exception {
         String token = staffToken();
         assertError(get("/api/v1/notifications", null, 401), "UNAUTHORIZED");
+        assertError(get("/api/v1/notifications", "unknown", 401), "UNAUTHORIZED");
+        assertError(get("/api/v1/notifications", "unavailable", 500), "INTERNAL_SERVER_ERROR");
         assertError(get("/api/v1/notifications/admin", token, 403), "FORBIDDEN");
         assertError(get("/api/v1/notifications?page=-1", token, 400), "INVALID_REQUEST");
     }
@@ -132,13 +138,8 @@ class NotificationResponseFormatTest {
         return token(UUID.randomUUID().toString(), "BRANCH_STAFF");
     }
 
-    private String token(String subject, String role) throws Exception {
-        var claims = new JWTClaimsSet.Builder().subject(subject)
-                .claim("role", role).claim("tokenType", "ACCESS")
-                .expirationTime(Date.from(Instant.now().plusSeconds(300))).build();
-        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS512), claims);
-        jwt.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
-        return jwt.serialize();
+    private String token(String subject, String role) {
+        return gateway.issue(subject, role);
     }
 
     private void assertResponseSchema(JsonNode spec, JsonNode response) {
