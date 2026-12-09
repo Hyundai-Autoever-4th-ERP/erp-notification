@@ -19,30 +19,45 @@ import org.springframework.security.web.authentication.preauth.PreAuthenticatedA
 import org.springframework.stereotype.Component;
 
 @Component
-final class GatewayBearerClaims implements AuthenticationManagerResolver<HttpServletRequest> {
+final class TrustedBearerClaims implements AuthenticationManagerResolver<HttpServletRequest> {
     private final String gatewayHost;
+    private final List<String> servicePeers;
 
-    GatewayBearerClaims(@Value("${GATEWAY_PEER:gateway}") String gatewayHost) {
+    TrustedBearerClaims(@Value("${GATEWAY_PEER:gateway}") String gatewayHost,
+            @Value("${TRUSTED_SERVICE_PEERS:erp-procurement,erp-inventory}") String servicePeers) {
         if (gatewayHost.isBlank()) {
             throw new IllegalArgumentException("GATEWAY_PEER must identify the trusted gateway");
         }
         this.gatewayHost = gatewayHost;
+        this.servicePeers = Arrays.stream(servicePeers.split(",")).map(String::strip)
+                .filter(host -> !host.isEmpty()).distinct().toList();
     }
 
     @Override
     public AuthenticationManager resolve(HttpServletRequest request) {
         return token -> {
-            // 프록시 헤더 대신 소켓의 상대 주소를 확인한 뒤 Gateway가 검증한 클레임을 사용한다.
-            try {
-                InetAddress peer = InetAddress.getByName(request.getRemoteAddr());
-                if (!Arrays.asList(InetAddress.getAllByName(gatewayHost)).contains(peer)) {
-                    throw new InvalidBearerTokenException("Untrusted gateway peer");
-                }
-            } catch (UnknownHostException failure) {
-                throw new InvalidBearerTokenException("Unknown gateway peer", failure);
+            String remote = request.getRemoteAddr();
+            boolean fromGateway = matchesHost(remote, gatewayHost);
+            String service = fromGateway ? null : servicePeers.stream()
+                    .filter(host -> matchesHost(remote, host)).findFirst()
+                    .orElseThrow(() -> new InvalidBearerTokenException("Untrusted service peer"));
+            Authentication identity = readClaims(((BearerTokenAuthenticationToken) token).getToken());
+            if (service != null && identity.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_NOTIFICATION_PUBLISHER"))
+                    && !service.equals(identity.getName())) {
+                throw new InvalidBearerTokenException("Publisher subject does not match the calling service");
             }
-            return readClaims(((BearerTokenAuthenticationToken) token).getToken());
+            return identity;
         };
+    }
+
+    private boolean matchesHost(String remote, String host) {
+        // 전달 헤더는 사용하지 않는다. 기동하지 않은 서비스의 DNS 실패는 다른 발신자에게 영향을 주지 않는다.
+        try {
+            InetAddress peer = InetAddress.getByName(remote);
+            return Arrays.asList(InetAddress.getAllByName(host)).contains(peer);
+        } catch (UnknownHostException ignored) {
+            return false;
+        }
     }
 
     private Authentication readClaims(String token) {

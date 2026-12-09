@@ -26,7 +26,7 @@ class NotificationSecurity {
     private static final String[] USER_ROLES = {"ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"};
 
     @Bean
-    SecurityFilterChain notificationChain(HttpSecurity http, ObjectMapper mapper, GatewayBearerClaims gatewayClaims,
+    SecurityFilterChain notificationChain(HttpSecurity http, ObjectMapper mapper, TrustedBearerClaims trustedClaims,
             @Value("${NOTIFICATION_PUBLISHERS:}") Set<String> publishers) throws Exception {
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Bearer");
@@ -51,7 +51,7 @@ class NotificationSecurity {
                         .accessDeniedHandler((req, res, ex) -> write(mapper, res, 403, "FORBIDDEN", "요청 권한이 없습니다.")))
                 .oauth2ResourceServer(resource -> resource
                         .authenticationEntryPoint(unauthorized)
-                        .authenticationManagerResolver(gatewayClaims))
+                        .authenticationManagerResolver(trustedClaims))
                 .build();
     }
 
