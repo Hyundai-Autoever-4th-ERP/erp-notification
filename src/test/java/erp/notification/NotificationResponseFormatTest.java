@@ -1,9 +1,6 @@
 package erp.notification;
 
-import erp.notification.config.GatewayStub;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.junit.jupiter.api.AfterAll;
+import erp.notification.config.TestAccessTokens;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,22 +18,11 @@ import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @TestPropertySource(properties = "NOTIFICATION_PUBLISHERS=test-publisher")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class NotificationResponseFormatTest {
     @LocalServerPort
     private int port;
 
-    private static final GatewayStub gateway = new GatewayStub();
-
-    @DynamicPropertySource
-    static void gatewayUrl(DynamicPropertyRegistry properties) {
-        properties.add("GATEWAY_IDENTITY_URL", gateway::url);
-    }
-
-    @AfterAll
-    static void stopGateway() {
-        gateway.close();
-    }
 
     @Autowired
     private ObjectMapper mapper;
@@ -60,7 +46,6 @@ class NotificationResponseFormatTest {
         String token = staffToken();
         assertError(get("/api/v1/notifications", null, 401), "UNAUTHORIZED");
         assertError(get("/api/v1/notifications", "unknown", 401), "UNAUTHORIZED");
-        assertError(get("/api/v1/notifications", "unavailable", 500), "INTERNAL_SERVER_ERROR");
         assertError(get("/api/v1/notifications/admin", token, 403), "FORBIDDEN");
         assertError(get("/api/v1/notifications?page=-1", token, 400), "INVALID_REQUEST");
     }
@@ -139,7 +124,7 @@ class NotificationResponseFormatTest {
     }
 
     private String token(String subject, String role) {
-        return gateway.issue(subject, role);
+        return TestAccessTokens.issue(subject, role, 300);
     }
 
     private void assertResponseSchema(JsonNode spec, JsonNode response) {

@@ -26,7 +26,7 @@ def check_order(po_number):
     publisher = os.environ["PUBLISHER_TOKEN"]
     recipient = os.environ["RECIPIENT_TOKEN"]
     procurement = os.getenv("PROCUREMENT_URL", "http://127.0.0.1:8084")
-    notification = os.getenv("NOTIFICATION_URL", "http://127.0.0.1:8086")
+    notification = os.getenv("NOTIFICATION_URL", "http://127.0.0.1:8080")
     order_url = procurement + "/api/v1/purchase-orders/" + quote(po_number, safe="")
     call(order_url + "/confirm", buyer, "POST")
     order = call(order_url, buyer)
