@@ -28,7 +28,7 @@ class NotificationServiceTest {
     void retryKeepsOneNotificationAndOneDelivery() {
         var original = event("SO-1");
         assertThat(notificationService.accept(original)).isEqualTo(notificationService.accept(original));
-        var result = notificationService.list(recipient, null, false, 0, 20);
+        var result = notificationService.list(recipient, null, false, 0, 20, null);
         assertThat(result.totalElements()).isEqualTo(1);
         long id = result.content().getFirst().id();
         assertThat(jdbc.queryForObject("select count(*) from notification_deliveries where notification_id = ?",
@@ -40,10 +40,10 @@ class NotificationServiceTest {
     @Test
     void readIsPrivateAndPreservesFirstTimestamp() {
         notificationService.accept(event("SO-1"));
-        long id = notificationService.list(recipient, null, false, 0, 20).content().getFirst().id();
+        long id = notificationService.list(recipient, null, false, 0, 20, null).content().getFirst().id();
         var read = notificationService.markRead(id, recipient);
         assertThat(read.readAt()).isNotNull().isEqualTo(notificationService.markRead(id, recipient).readAt());
-        assertThat(notificationService.list(recipient, null, false, 0, 20).content()).isEmpty();
+        assertThat(notificationService.list(recipient, null, false, 0, 20, null).content()).isEmpty();
         assertThatThrownBy(() -> notificationService.markRead(id, "another-employee"))
                 .isInstanceOf(NotificationError.class);
     }

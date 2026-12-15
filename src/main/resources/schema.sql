@@ -22,3 +22,32 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
     UNIQUE (notification_id, channel),
     CONSTRAINT fk_delivery_notification FOREIGN KEY (notification_id) REFERENCES notifications (id)
 );
+
+CREATE INDEX IF NOT EXISTS notifications_inbox_order
+    ON notifications (recipient_employee_number, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS notifications_unread_order
+    ON notifications (recipient_employee_number, created_at DESC, id DESC)
+    WHERE read_at IS NULL;
+
+-- 두 슬롯 어느 쪽에서 저장하더라도 같은 트랜잭션에서 수신자의 변경 번호를 올린다.
+CREATE TABLE IF NOT EXISTS notification_inbox_versions (
+    recipient_employee_number VARCHAR(40) PRIMARY KEY,
+    version BIGINT NOT NULL
+);
+
+CREATE OR REPLACE FUNCTION advance_inbox_version() RETURNS TRIGGER
+LANGUAGE plpgsql AS '
+BEGIN
+    IF TG_OP = ''INSERT'' OR OLD.read_at IS DISTINCT FROM NEW.read_at THEN
+        INSERT INTO notification_inbox_versions (recipient_employee_number, version)
+        VALUES (NEW.recipient_employee_number, 1)
+        ON CONFLICT (recipient_employee_number)
+        DO UPDATE SET version = notification_inbox_versions.version + 1;
+    END IF;
+    RETURN NEW;
+END;
+';
+
+CREATE OR REPLACE TRIGGER notifications_changed
+    AFTER INSERT OR UPDATE OF read_at ON notifications
+    FOR EACH ROW EXECUTE FUNCTION advance_inbox_version();

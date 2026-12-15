@@ -70,7 +70,10 @@ final class TrustedBearerClaims implements AuthenticationManagerResolver<HttpSer
                     || !claims.getExpirationTime().toInstant().isAfter(Instant.now())) {
                 throw new InvalidBearerTokenException("Invalid access claims");
             }
-            return new PreAuthenticatedAuthenticationToken(subject, null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+            var identity = new PreAuthenticatedAuthenticationToken(subject, null,
+                    List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+            identity.setDetails(claims.getExpirationTime().toInstant());
+            return identity;
         } catch (ParseException failure) {
             throw new InvalidBearerTokenException("Invalid access claims", failure);
         }
