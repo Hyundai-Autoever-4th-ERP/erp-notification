@@ -6,15 +6,17 @@ import erp.notification.dto.EventReceipt;
 import erp.notification.dto.NotificationEvent;
 import erp.notification.dto.NotificationPage;
 import erp.notification.dto.NotificationResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
 import java.security.Principal;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Tag(name = "알림")
 @SecurityRequirement(name = "bearerAuth")
@@ -34,7 +37,17 @@ public interface NotificationApi {
     @GetMapping("/api/v1/notifications")
     @Operation(summary = "내 알림 목록", description = "최신순으로 조회합니다. read를 생략하면 읽음 여부와 관계없이 반환합니다.")
     ApiResult<NotificationPage> mine(Principal principal, @RequestParam(required = false) Boolean read,
-                                 @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size);
+                                 @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+                                 @Parameter(description = "직전 응답의 nextCursor를 전달합니다. page는 생략하거나 0으로 둡니다.")
+                                 @RequestParam(required = false) Long cursor);
+
+    @GetMapping(value = "/api/v1/notifications/stream", produces = "text/event-stream")
+    @Operation(summary = "내 알림 변경 신호", description = "ready 또는 changed 수신 시 목록을 다시 조회합니다. "
+            + "연결은 최대 25초이며 재연결 시 액세스 토큰이 필요합니다.")
+    @ApiResponse(responseCode = "200", description = "알림 내용 없는 SSE 신호")
+    @ApiResponse(responseCode = "401", description = "인증 실패")
+    @ApiResponse(responseCode = "403", description = "권한 없음")
+    SseEmitter stream(@Parameter(hidden = true) Authentication authentication);
 
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "요청 값 오류",
@@ -48,7 +61,9 @@ public interface NotificationApi {
     ApiResult<NotificationPage> monitor(@RequestParam(required = false) String recipientEmployeeNumber,
                                     @RequestParam(required = false) EventType type,
                                     @RequestParam(required = false) Boolean read,
-                                    @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size);
+                                    @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+                                    @Parameter(description = "같은 필터에서 받은 nextCursor입니다. page는 생략하거나 0으로 둡니다.")
+                                    @RequestParam(required = false) Long cursor);
 
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "401", description = "인증 실패",

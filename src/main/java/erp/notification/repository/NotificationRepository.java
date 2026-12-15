@@ -4,13 +4,17 @@ import erp.notification.domain.EventType;
 import erp.notification.dto.NotificationEvent;
 import erp.notification.dto.NotificationPage;
 import erp.notification.dto.NotificationResponse;
+import erp.notification.exception.NotificationError;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -63,7 +67,7 @@ public class NotificationRepository {
                 """).params(id, employeeNumber).query(this::map).optional();
     }
 
-    public NotificationPage find(String employeeNumber, EventType type, Boolean read, int page, int size) {
+    public NotificationPage find(String employeeNumber, EventType type, Boolean read, int page, int size, Long cursor) {
         StringBuilder where = new StringBuilder(" FROM notifications WHERE true");
         List<Object> params = new ArrayList<>();
         if (employeeNumber != null) {
@@ -78,11 +82,38 @@ public class NotificationRepository {
             where.append(read ? " AND read_at IS NOT NULL" : " AND read_at IS NULL");
         }
         long total = jdbc.sql("SELECT COUNT(*)" + where).params(params).query(Long.class).single();
-        params.add(size);
+        if (cursor != null) {
+            // 읽음 처리해도 기준 행이 사라지지 않도록 읽음 필터 없이 본인 소유와 정렬 위치를 확인한다.
+            String owner = employeeNumber == null ? "" : " AND recipient_employee_number = ?";
+            var anchor = jdbc.sql("SELECT created_at FROM notifications WHERE id = ?" + owner)
+                    .params(employeeNumber == null ? List.of(cursor) : List.of(cursor, employeeNumber))
+                    .query(LocalDateTime.class).optional().orElseThrow(NotificationError::invalid);
+            where.append(" AND (created_at, id) < (?, ?)");
+            params.add(anchor);
+            params.add(cursor);
+        }
+        params.add(size + 1);
         params.add((long) page * size);
-        var content = jdbc.sql("SELECT *" + where + " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?")
+        var rows = jdbc.sql("SELECT *" + where + " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?")
                 .params(params).query(this::map).list();
-        return new NotificationPage(content, page, size, total, Math.ceilDiv(total, size));
+        boolean hasMore = rows.size() > size;
+        String nextCursor = hasMore ? Long.toString(rows.get(size - 1).id()) : null;
+        return new NotificationPage(hasMore ? rows.subList(0, size) : rows, page, size, total,
+                Math.ceilDiv(total, size), nextCursor);
+    }
+
+    public Map<String, Long> inboxVersions(Collection<String> recipients) {
+        return jdbc.sql("""
+                SELECT recipient_employee_number, version
+                FROM notification_inbox_versions
+                WHERE recipient_employee_number IN (:recipients)
+                """).param("recipients", recipients).query(rs -> {
+                    Map<String, Long> versions = new HashMap<>();
+                    while (rs.next()) {
+                        versions.put(rs.getString(1), rs.getLong(2));
+                    }
+                    return versions;
+                });
     }
 
     private NotificationResponse map(ResultSet rs, int row) throws SQLException {

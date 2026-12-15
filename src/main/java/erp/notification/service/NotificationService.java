@@ -37,11 +37,11 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public NotificationPage list(String employeeNumber, EventType type, Boolean read, int page, int size) {
-        if (page < 0 || size < 1 || size > 100) {
+    public NotificationPage list(String employeeNumber, EventType type, Boolean read, int page, int size, Long cursor) {
+        if (page < 0 || size < 1 || size > 100 || (cursor != null && (cursor <= 0 || page != 0))) {
             throw NotificationError.invalid();
         }
-        return notificationRepository.find(employeeNumber, type, read, page, size);
+        return notificationRepository.find(employeeNumber, type, read, page, size, cursor);
     }
 
     public NotificationResponse markRead(long id, String employeeNumber) {
