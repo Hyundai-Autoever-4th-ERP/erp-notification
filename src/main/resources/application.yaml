@@ -16,3 +16,6 @@ spring:
 server:
   forward-headers-strategy: none
   port: ${SERVER_PORT:8086}
+
+springdoc:
+  default-produces-media-type: application/json
