@@ -39,7 +39,8 @@ class NotificationSecurity {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/notifications/admin").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/notifications").hasAnyRole(USER_ROLES)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/notifications", "/api/v1/notifications/stream")
+                        .hasAnyRole(USER_ROLES)
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/notifications/*/read").hasAnyRole(USER_ROLES)
                         .requestMatchers(HttpMethod.POST, "/internal/notifications/events")
                         .access((authentication, context) -> new AuthorizationDecision(

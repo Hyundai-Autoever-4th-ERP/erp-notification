@@ -99,6 +99,7 @@ class NotificationResponseFormatTest {
             jdbc.update("DELETE FROM notification_deliveries WHERE notification_id IN "
                     + "(SELECT id FROM notifications WHERE event_id = ?)", eventId);
             jdbc.update("DELETE FROM notifications WHERE event_id = ?", eventId);
+            jdbc.update("DELETE FROM notification_inbox_versions WHERE recipient_employee_number = ?", recipient);
         }
     }
 
