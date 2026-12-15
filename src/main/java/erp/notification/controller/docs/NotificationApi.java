@@ -9,6 +9,7 @@ import erp.notification.dto.NotificationResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -37,16 +38,28 @@ public interface NotificationApi {
     @GetMapping("/api/v1/notifications")
     @Operation(summary = "내 알림 목록", description = "최신순으로 조회합니다. read를 생략하면 읽음 여부와 관계없이 반환합니다.")
     ApiResult<NotificationPage> mine(Principal principal, @RequestParam(required = false) Boolean read,
-                                 @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
-                                 @Parameter(description = "직전 응답의 nextCursor를 전달합니다. page는 생략하거나 0으로 둡니다.")
+                                 @Parameter(schema = @Schema(type = "integer", format = "int32",
+                                         minimum = "0", defaultValue = "0"))
+                                 @RequestParam(defaultValue = "0") int page,
+                                 @Parameter(schema = @Schema(type = "integer", format = "int32",
+                                         minimum = "1", maximum = "100", defaultValue = "20"))
+                                 @RequestParam(defaultValue = "20") int size,
+                                 @Parameter(description = "직전 응답의 nextCursor를 같은 필터로 전달합니다. page는 생략하거나 0으로 둡니다.",
+                                         schema = @Schema(type = "integer", format = "int64", minimum = "1"))
                                  @RequestParam(required = false) Long cursor);
 
     @GetMapping(value = "/api/v1/notifications/stream", produces = "text/event-stream")
-    @Operation(summary = "내 알림 변경 신호", description = "ready 또는 changed 수신 시 목록을 다시 조회합니다. "
-            + "연결은 최대 25초이며 재연결 시 액세스 토큰이 필요합니다.")
-    @ApiResponse(responseCode = "200", description = "알림 내용 없는 SSE 신호")
-    @ApiResponse(responseCode = "401", description = "인증 실패")
-    @ApiResponse(responseCode = "403", description = "권한 없음")
+    @Operation(summary = "내 알림 변경 신호", description = "연결 직후 ready, 본인 알림함이 변경되면 changed 신호가 옵니다. "
+            + "신호를 받으면 내 알림 목록을 다시 조회합니다. Swagger UI에서는 연결이 끝난 뒤(최대 25초) "
+            + "신호가 한꺼번에 보일 수 있습니다. 토큰이 만료되면 연결이 종료되며, 재연결에는 유효한 액세스 토큰이 필요합니다.")
+    @ApiResponse(responseCode = "200", description = "알림 내용 없는 SSE 신호",
+            content = @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"),
+                    examples = @ExampleObject(name = "sync", summary = "연결 후 알림함이 변경된 경우",
+                            value = "event:ready\ndata:sync\n\nevent:changed\ndata:sync\n\n")))
+    @ApiResponse(responseCode = "401", description = "인증 실패",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiResult.class)))
+    @ApiResponse(responseCode = "403", description = "권한 없음",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiResult.class)))
     SseEmitter stream(@Parameter(hidden = true) Authentication authentication);
 
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true)
@@ -61,8 +74,14 @@ public interface NotificationApi {
     ApiResult<NotificationPage> monitor(@RequestParam(required = false) String recipientEmployeeNumber,
                                     @RequestParam(required = false) EventType type,
                                     @RequestParam(required = false) Boolean read,
-                                    @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
-                                    @Parameter(description = "같은 필터에서 받은 nextCursor입니다. page는 생략하거나 0으로 둡니다.")
+                                    @Parameter(schema = @Schema(type = "integer", format = "int32",
+                                            minimum = "0", defaultValue = "0"))
+                                    @RequestParam(defaultValue = "0") int page,
+                                    @Parameter(schema = @Schema(type = "integer", format = "int32",
+                                            minimum = "1", maximum = "100", defaultValue = "20"))
+                                    @RequestParam(defaultValue = "20") int size,
+                                    @Parameter(description = "직전 응답의 nextCursor를 같은 필터로 전달합니다. page는 생략하거나 0으로 둡니다.",
+                                            schema = @Schema(type = "integer", format = "int64", minimum = "1"))
                                     @RequestParam(required = false) Long cursor);
 
     @ApiResponse(responseCode = "200", useReturnTypeSchema = true)
