@@ -5,6 +5,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,9 +54,46 @@ class NotificationResponseFormatTest {
     @Test
     void publishesWrappedSchemasInOpenApi() throws Exception {
         JsonNode spec = get("/v3/api-docs", null, 200);
-        JsonNode responses = spec.get("paths").get("/api/v1/notifications").get("get").get("responses");
-        assertResponseSchema(spec, responses.get("200"));
-        assertResponseSchema(spec, responses.get("401"));
+        for (String path : List.of("/api/v1/notifications", "/api/v1/notifications/admin")) {
+            JsonNode operation = spec.required("paths").required(path).required("get");
+            JsonNode responses = operation.required("responses");
+            JsonNode pageResponse = assertResponseSchema(spec, responses.required("200"), "ApiResultNotificationPage");
+            assertThat(pageResponse.at("/data/$ref").asString()).isEqualTo("#/components/schemas/NotificationPage");
+            assertResponseSchema(spec, responses.required("401"), "ApiResult");
+
+            JsonNode page = parameter(operation, "page").required("schema");
+            assertThat(page.required("minimum").asInt()).isZero();
+            assertThat(page.required("default").asInt()).isZero();
+            JsonNode size = parameter(operation, "size").required("schema");
+            assertThat(size.required("minimum").asInt()).isOne();
+            assertThat(size.required("maximum").asInt()).isEqualTo(100);
+            assertThat(size.required("default").asInt()).isEqualTo(20);
+            JsonNode cursor = parameter(operation, "cursor");
+            assertThat(cursor.required("description").asString()).contains("nextCursor", "0");
+            assertThat(cursor.at("/schema/type").asString()).isEqualTo("integer");
+            assertThat(cursor.at("/schema/format").asString()).isEqualTo("int64");
+            assertThat(cursor.at("/schema/minimum").asInt()).isOne();
+        }
+        JsonNode nextCursor = spec.at("/components/schemas/NotificationPage/properties/nextCursor");
+        assertThat(nextCursor.required("type").valueStream().map(JsonNode::asString).toList())
+                .containsExactlyInAnyOrder("string", "null");
+        assertThat(nextCursor.required("description").asString()).contains("null");
+    }
+
+    @Test
+    void publishesSseAsTextWithReadyAndChangedExamples() throws Exception {
+        JsonNode spec = get("/v3/api-docs", null, 200);
+        JsonNode stream = spec.required("paths").required("/api/v1/notifications/stream").required("get");
+        assertThat(stream.required("description").asString()).contains("ready", "changed", "25초", "Swagger UI");
+        assertResponseSchema(spec, stream.at("/responses/401"), "ApiResult");
+        assertResponseSchema(spec, stream.at("/responses/403"), "ApiResult");
+        var content = stream.at("/responses/200/content");
+        assertThat(content.size()).isOne();
+        var events = content.required("text/event-stream");
+        assertThat(events.at("/schema/type").asString()).isEqualTo("string");
+        assertThat(events.required("schema").has("$ref")).isFalse();
+        assertThat(events.at("/examples/sync/value").asString())
+                .isEqualTo("event:ready\ndata:sync\n\nevent:changed\ndata:sync\n\n");
     }
 
     @Test
@@ -128,10 +166,20 @@ class NotificationResponseFormatTest {
         return TestAccessTokens.issue(subject, role, 300);
     }
 
-    private void assertResponseSchema(JsonNode spec, JsonNode response) {
-        JsonNode media = response.required("content").properties().iterator().next().getValue();
+    private JsonNode parameter(JsonNode operation, String name) {
+        return operation.required("parameters").valueStream()
+                .filter(param -> param.path("name").asString().equals(name))
+                .findFirst().orElseThrow();
+    }
+
+    private JsonNode assertResponseSchema(JsonNode spec, JsonNode response, String schemaName) {
+        JsonNode content = response.required("content");
+        assertThat(content.size()).isOne();
+        JsonNode media = content.required("application/json");
         String ref = media.required("schema").required("$ref").asString();
+        assertThat(ref).isEqualTo("#/components/schemas/" + schemaName);
         JsonNode properties = spec.at(ref.substring(1)).required("properties");
         assertThat(properties.has("success") && properties.has("data") && properties.has("error")).isTrue();
+        return properties;
     }
 }
