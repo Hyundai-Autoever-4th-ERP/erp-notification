@@ -1,6 +1,8 @@
 package erp.notification;
 
+import erp.notification.config.LocalPublisherPeers;
 import erp.notification.config.TestAccessTokens;
+import org.springframework.context.annotation.Import;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -18,7 +20,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@TestPropertySource(properties = "NOTIFICATION_PUBLISHERS=test-publisher")
+@TestPropertySource(properties = "NOTIFICATION_PUBLISHERS=erp-procurement")
+@Import(LocalPublisherPeers.class)
 @SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class NotificationResponseFormatTest {
     @LocalServerPort
@@ -98,26 +101,35 @@ class NotificationResponseFormatTest {
 
     @Test
     void rejectsEmployeeEvenWhenSubjectIsAllowlisted() throws Exception {
-        verifyEventAccess("test-publisher", "HQ_STAFF", 403);
+        verifyEventAccess("erp-procurement", "HQ_STAFF", 403);
     }
 
     @Test
     void rejectsPublisherOutsideAllowlist() throws Exception {
-        verifyEventAccess("unknown-publisher", "NOTIFICATION_PUBLISHER", 403);
+        verifyEventAccess("erp-inventory", "NOTIFICATION_PUBLISHER", 403);
     }
 
     @Test
     void acceptsAllowlistedPublisherAndDeliversToRecipient() throws Exception {
-        verifyEventAccess("test-publisher", "NOTIFICATION_PUBLISHER", 202);
+        verifyEventAccess("erp-procurement", "NOTIFICATION_PUBLISHER", 202);
+    }
+
+    @Test
+    void rejectsSalesEventFromProcurement() throws Exception {
+        verifyEventAccess("erp-procurement", "NOTIFICATION_PUBLISHER", 403, "SO_APPROVED", "SO");
     }
 
     private void verifyEventAccess(String subject, String role, int status) throws Exception {
+        verifyEventAccess(subject, role, status, "PO_CONFIRMED", "PO");
+    }
+
+    private void verifyEventAccess(String subject, String role, int status, String type, String source) throws Exception {
         String eventId = UUID.randomUUID().toString();
         String recipient = UUID.randomUUID().toString();
         String body = """
-                {"eventId":"%s","type":"PO_CONFIRMED","recipientEmployeeNumber":"%s",
-                 "sourceType":"PO","sourceId":"%s","occurredAt":"2026-11-27T00:00:00Z"}
-                """.formatted(eventId, recipient, eventId);
+                {"eventId":"%s","type":"%s","recipientEmployeeNumber":"%s",
+                 "sourceType":"%s","sourceId":"%s","occurredAt":"2026-11-27T00:00:00Z"}
+                """.formatted(eventId, type, recipient, source, eventId);
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/internal/notifications/events"))
                 .header("Authorization", "Bearer " + token(subject, role))
                 .header("Content-Type", "application/json")
@@ -163,7 +175,7 @@ class NotificationResponseFormatTest {
     }
 
     private String token(String subject, String role) {
-        return TestAccessTokens.issue(subject, role, 300);
+        return TestAccessTokens.issue(subject, role, 60);
     }
 
     private JsonNode parameter(JsonNode operation, String name) {

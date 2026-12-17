@@ -51,7 +51,20 @@ public class NotificationController implements NotificationApi {
     }
 
     @Override
-    public ApiResult<EventReceipt> accept(NotificationEvent event) {
+    public ApiResult<EventReceipt> accept(NotificationEvent event, Principal principal) {
+        String source = switch (event.type()) {
+            case SO_REQUESTED, SO_APPROVED, SO_REJECTED, SO_SHIPPED, SO_ARRIVED -> "SO";
+            case PO_CONFIRMED, PO_RECEIVED -> "PO";
+            case STOCK_LOW -> "STOCK";
+        };
+        String publisher = switch (source) {
+            case "SO" -> "erp-sales";
+            case "PO" -> "erp-procurement";
+            default -> "erp-inventory";
+        };
+        if (!publisher.equals(principal.getName()) || !source.equals(event.sourceType())) {
+            throw NotificationError.forbidden();
+        }
         return ApiResult.success(notificationService.accept(event));
     }
 }
