@@ -105,5 +105,5 @@ public interface NotificationApi {
     @ResponseStatus(HttpStatus.ACCEPTED)
     @Operation(summary = "도메인 이벤트 접수", description = "발신 서비스 전용. 재시도 시 같은 eventId와 내용을 사용합니다.")
     @ApiResponse(responseCode = "202", description = "이벤트 접수", useReturnTypeSchema = true)
-    ApiResult<EventReceipt> accept(@Valid @RequestBody NotificationEvent event);
+    ApiResult<EventReceipt> accept(@Valid @RequestBody NotificationEvent event, Principal principal);
 }
