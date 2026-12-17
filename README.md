@@ -23,7 +23,15 @@
 
 ## 서비스에서 알림 보내기
 
-개발 환경에서 구매·재고 서비스는 아래 내부 주소로 이벤트를 보낼 수 있다. 직접 호출할 때는 **발신 서비스의 ACCESS 토큰**을 Bearer로 전달한다. 토큰의 `sub`는 호출 서비스 이름(예: `erp-procurement`)과 일치해야 하며, 해당 이름이 `NOTIFICATION_PUBLISHERS`에 등록돼 있고 토큰 역할이 `NOTIFICATION_PUBLISHER`여야 한다.
+판매·구매·재고의 Outbox 전송기는 발신 서비스별 내부 네트워크에서 아래 주소를 호출한다. 개발 서버에서 직원 요청은 Gateway를 통해서만 받는다.
+
+| 발신자 | 허용하는 종류 | 서명 키 환경변수 |
+|---|---|---|
+| erp-sales | SO 요청·승인·반려·출고·도착 | `NOTIFICATION_SALES_KEY` |
+| erp-procurement | PO 확정·입고 | `NOTIFICATION_PROCUREMENT_KEY` |
+| erp-inventory | STOCK 안전재고 미만 | `NOTIFICATION_INVENTORY_KEY` |
+
+각 발신자는 `TRUSTED_SERVICE_PEERS`와 `NOTIFICATION_PUBLISHERS`에 등록한다. 전송기는 전용 키로 서명한 HS256 Bearer 토큰을 사용한다. `sub`는 발신자 이름, `aud`는 `erp-notification`, `role`은 `NOTIFICATION_PUBLISHER`, `tokenType`은 `ACCESS`다. 유효 시간은 60초이며 남은 시간이 90초를 초과하거나 키가 32자보다 짧으면 거부한다. 키는 서비스별로 독립적으로 발급한다.
 
 ```http
 POST http://erp-notification:8086/internal/notifications/events

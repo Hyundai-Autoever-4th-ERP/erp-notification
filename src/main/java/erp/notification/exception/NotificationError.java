@@ -16,6 +16,10 @@ public class NotificationError extends RuntimeException {
         return new NotificationError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "요청값을 확인해 주세요.");
     }
 
+    public static NotificationError forbidden() {
+        return new NotificationError(HttpStatus.FORBIDDEN, "FORBIDDEN", "해당 이벤트의 발신 권한이 없습니다.");
+    }
+
     public static NotificationError unauthorized() {
         return new NotificationError(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "토큰에 사번이 없습니다.");
     }

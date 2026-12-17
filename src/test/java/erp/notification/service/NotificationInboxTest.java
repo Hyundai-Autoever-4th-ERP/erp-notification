@@ -1,6 +1,8 @@
 package erp.notification.service;
 
+import erp.notification.config.LocalPublisherPeers;
 import erp.notification.config.TestAccessTokens;
+import org.springframework.context.annotation.Import;
 import erp.notification.domain.EventType;
 import erp.notification.dto.NotificationEvent;
 import java.io.BufferedReader;
@@ -34,7 +36,8 @@ import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-@TestPropertySource(properties = "NOTIFICATION_PUBLISHERS=test-publisher")
+@TestPropertySource(properties = "NOTIFICATION_PUBLISHERS=erp-procurement")
+@Import(LocalPublisherPeers.class)
 @SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class NotificationInboxTest {
     private static final String INBOX = "/api/v1/notifications";
@@ -138,7 +141,7 @@ class NotificationInboxTest {
     void streamRequiresEmployeeAccess() throws Exception {
         get(STREAM, null, 401);
         get(STREAM, TestAccessTokens.issue(employee, "BRANCH_STAFF", -1), 401);
-        get(STREAM, TestAccessTokens.issue("test-publisher", "NOTIFICATION_PUBLISHER", 30), 403);
+        get(STREAM, TestAccessTokens.issue("erp-procurement", "NOTIFICATION_PUBLISHER", 30), 403);
     }
 
     @Test
@@ -240,7 +243,7 @@ class NotificationInboxTest {
                 {"eventId":"%s","type":"PO_CONFIRMED","recipientEmployeeNumber":"%s",
                  "sourceType":"PO","sourceId":"PO1","occurredAt":"%s"}
                 """.formatted(id, employee, time);
-        var request = request("/internal/notifications/events", TestAccessTokens.issue("test-publisher",
+        var request = request("/internal/notifications/events", TestAccessTokens.issue("erp-procurement",
                 "NOTIFICATION_PUBLISHER", 60)).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         return client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode();
