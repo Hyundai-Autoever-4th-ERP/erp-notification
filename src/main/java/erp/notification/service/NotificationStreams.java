@@ -2,6 +2,7 @@ package erp.notification.service;
 
 import erp.notification.exception.NotificationError;
 import erp.notification.repository.NotificationRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -17,12 +19,20 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Service
 public class NotificationStreams {
-    private static final Duration MAX_CONNECTION = Duration.ofSeconds(25);
+    private final Duration maxConnection;
+    private final MeterRegistry metrics;
     private static final Duration HEARTBEAT = Duration.ofSeconds(5);
     private final NotificationRepository repository;
     private final Set<Subscription> subscriptions = ConcurrentHashMap.newKeySet();
 
-    public NotificationStreams(NotificationRepository repository) {
+    public NotificationStreams(NotificationRepository repository, MeterRegistry metrics,
+                               @Value("${notification.stream.seconds:25}") int seconds) {
+        if (seconds < 25 || seconds > 120) {
+            throw new IllegalArgumentException("notification.stream.seconds must be between 25 and 120");
+        }
+        this.maxConnection = Duration.ofSeconds(seconds);
+        this.metrics = metrics;
+        metrics.gauge("erp.sse.active", subscriptions, Set::size);
         this.repository = repository;
     }
 
@@ -30,7 +40,7 @@ public class NotificationStreams {
         // 버전을 먼저 읽어야 초기 목록 동기화 중 들어온 변경도 다음 조회에서 감지한다.
         long version = repository.inboxVersions(List.of(employee)).getOrDefault(employee, 0L);
         Instant now = Instant.now();
-        long lifetime = Math.min(MAX_CONNECTION.toMillis(), Duration.between(now, expiresAt).toMillis());
+        long lifetime = Math.min(maxConnection.toMillis(), Duration.between(now, expiresAt).toMillis());
         if (lifetime < 1) {
             throw NotificationError.unauthorized();
         }
@@ -49,6 +59,7 @@ public class NotificationStreams {
         try {
             emitter.send(SseEmitter.event().name("ready").data("sync"));
             subscriptions.add(subscription);
+            metrics.counter("erp.sse.opened").increment();
         } catch (IOException failure) {
             emitter.completeWithError(failure);
         }

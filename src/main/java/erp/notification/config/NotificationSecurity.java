@@ -6,18 +6,20 @@ import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.authorization.AuthorizationDecision;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration
@@ -27,6 +29,7 @@ class NotificationSecurity {
 
     @Bean
     SecurityFilterChain notificationChain(HttpSecurity http, ObjectMapper mapper, TrustedBearerClaims trustedClaims,
+            @Value("${ERP_METRICS_KEY:}") String metricsKey,
             @Value("${NOTIFICATION_PUBLISHERS:}") Set<String> publishers) throws Exception {
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Bearer");
@@ -36,6 +39,13 @@ class NotificationSecurity {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus")
+                        .access((authentication, context) -> {
+                            String key = context.getRequest().getHeader("X-Metrics-Key");
+                            return new AuthorizationDecision(metricsKey.length() >= 32 && key != null
+                                    && MessageDigest.isEqual(metricsKey.getBytes(StandardCharsets.UTF_8),
+                                            key.getBytes(StandardCharsets.UTF_8)));
+                        })
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/notifications/admin").hasRole("ADMIN")

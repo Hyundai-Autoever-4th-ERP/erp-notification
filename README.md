@@ -58,3 +58,9 @@ docker compose up -d
 ./gradlew test
 SERVER_ADDRESS=127.0.0.1 GATEWAY_PEER=127.0.0.1 ./gradlew bootRun
 ```
+
+## 내부 지표 수집
+
+기본 설정에서 Prometheus 수집 경로는 비활성 상태다. 전용 환경에서만 Actuator 노출 목록에 prometheus를 추가하고 32자 이상의 무작위 값으로 `ERP_METRICS_KEY`를 설정한다. 수집기는 `GET /actuator/prometheus`를 호출할 때 `X-Metrics-Key` 헤더에 같은 값을 보낸다. 외부 Gateway에 이 경로를 연결하지 않는다.
+
+실시간 연결은 기본 25초다. `NOTIFICATION_STREAM_SECONDS`로 25~120초 범위에서 조정할 수 있다. 연결 도중 계정 정지를 다시 검사하는 Gateway를 적용한 뒤에만 늘린다. 토큰이 먼저 만료되면 연결도 종료된다.
