@@ -24,6 +24,18 @@ class StreamLifetimeTest {
     }
 
     @Test
+    void spreadsGroupChangesWithoutDelayingTheFirstBatch() {
+        assertThat(NotificationStreams.changeDelayMillis(0)).isZero();
+        assertThat(NotificationStreams.changeDelayMillis(3)).isZero();
+        assertThat(NotificationStreams.changeDelayMillis(4)).isEqualTo(10);
+        assertThat(NotificationStreams.changeDelayMillis(39)).isEqualTo(90);
+        assertThat(NotificationStreams.changeDelayMillis(79)).isEqualTo(190);
+        for (int i = 80; i < 250; i++) {
+            assertThat(NotificationStreams.changeDelayMillis(i)).isBetween(0L, 190L);
+        }
+    }
+
+    @Test
     void rejectsUnboundedLifetime() {
         assertThatThrownBy(() -> new NotificationStreams(repository, registry, 121))
                 .isInstanceOf(IllegalArgumentException.class);

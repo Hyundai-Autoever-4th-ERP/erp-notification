@@ -78,9 +78,17 @@ public class NotificationStreams {
         }
         var recipients = active.stream().map(s -> s.employee).collect(Collectors.toSet());
         var versions = repository.inboxVersions(recipients);
+        int changed = 0;
         for (var subscription : active) {
-            subscription.publish(versions.getOrDefault(subscription.employee, 0L));
+            long latest = versions.getOrDefault(subscription.employee, 0L);
+            long delay = latest == subscription.version ? 0 : changeDelayMillis(changed++);
+            subscription.publish(latest, delay);
         }
+    }
+
+    // 변경 직후 목록 재조회를 분산한다. 80개 초과 시 같은 시간대를 재사용해 예약 지연을 제한한다.
+    static long changeDelayMillis(int index) {
+        return (index / 4 % 20) * 10L;
     }
 
     private final class Subscription {
@@ -98,7 +106,7 @@ public class NotificationStreams {
             this.version = version;
         }
 
-        private void publish(long latest) {
+        private void publish(long latest, long delay) {
             if (!Instant.now().isBefore(deadline)) {
                 close();
                 return;
@@ -108,12 +116,15 @@ public class NotificationStreams {
             }
             // 느린 연결의 쓰기 대기가 다른 직원의 알림과 다음 조회를 막지 않도록 한다.
             if (sending.compareAndSet(false, true)) {
-                Thread.startVirtualThread(() -> send(latest));
+                Thread.startVirtualThread(() -> send(latest, delay));
             }
         }
 
-        private void send(long latest) {
+        private void send(long latest, long delay) {
             try {
+                if (delay > 0) {
+                    Thread.sleep(delay);
+                }
                 if (!subscriptions.contains(this) || !Instant.now().isBefore(deadline)) {
                     close();
                     return;
@@ -122,6 +133,8 @@ public class NotificationStreams {
                         : SseEmitter.event().name("changed").data("sync"));
                 version = latest;
                 lastWrite = Instant.now();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
             } catch (IOException | IllegalStateException disconnected) {
                 subscriptions.remove(this);
             } finally {
