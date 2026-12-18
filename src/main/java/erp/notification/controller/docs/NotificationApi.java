@@ -50,7 +50,7 @@ public interface NotificationApi {
 
     @GetMapping(value = "/api/v1/notifications/stream", produces = "text/event-stream")
     @Operation(summary = "내 알림 변경 신호", description = "연결 직후 ready, 본인 알림함이 변경되면 changed 신호가 옵니다. "
-            + "신호를 받으면 내 알림 목록을 다시 조회합니다. Swagger UI에서는 연결이 끝난 뒤(최대 25초) "
+            + "신호를 받으면 내 알림 목록을 다시 조회합니다. Swagger UI에서는 연결이 끝난 뒤(기본 25초(설정 상한 120초)) "
             + "신호가 한꺼번에 보일 수 있습니다. 토큰이 만료되면 연결이 종료되며, 재연결에는 유효한 액세스 토큰이 필요합니다.")
     @ApiResponse(responseCode = "200", description = "알림 내용 없는 SSE 신호",
             content = @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"),
