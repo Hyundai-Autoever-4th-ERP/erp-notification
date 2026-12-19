@@ -5,6 +5,7 @@ import erp.notification.config.TestAccessTokens;
 import org.springframework.context.annotation.Import;
 import erp.notification.domain.EventType;
 import erp.notification.dto.NotificationEvent;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.Socket;
@@ -120,7 +121,10 @@ class NotificationInboxTest {
     }
 
     @Test
-    void emitsOnlyCommittedInboxChanges(@Autowired PlatformTransactionManager transactions) {
+    void emitsOnlyCommittedInboxChanges(@Autowired PlatformTransactionManager transactions,
+                                        @Autowired MeterRegistry metrics) {
+        var timer = metrics.get("erp.notification.delivery").timer();
+        long before = timer.count();
         var source = event(employee, "A");
         var transaction = new TransactionTemplate(transactions);
         transaction.executeWithoutResult(status -> {
@@ -128,8 +132,10 @@ class NotificationInboxTest {
             status.setRollbackOnly();
         });
         assertThat(version()).isZero();
+        assertThat(timer.count()).isEqualTo(before);
         service.accept(source);
         service.accept(source);
+        assertThat(timer.count()).isEqualTo(before + 1);
         assertThat(version()).isOne();
         long id = service.list(employee, null, null, 0, 20, null).content().getFirst().id();
         service.markRead(id, employee);
