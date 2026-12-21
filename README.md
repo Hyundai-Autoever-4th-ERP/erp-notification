@@ -93,7 +93,7 @@ flowchart TD
 | 작업 | 메서드와 공개 경로 | 확인할 내용 |
 | --- | --- | --- |
 | 내 알림 | `GET /api/notifications` | `read=false`로 안 읽은 알림만 조회합니다. |
-| 읽음 처리 | `PATCH /api/notifications/{id}/read` | 다시 호출해도 처음 읽은 시각을 유지합니다. 다른 직원의 알림 ID는 `404`입니다. |
+| 읽음 처리 | `PATCH /api/notifications/{id}/read` | 여러 기기에서 동시에 읽어도 처음 읽은 시각만 기록합니다. 다른 직원의 알림 ID는 `404`입니다. |
 | 실시간 연결 | `GET /api/notifications/stream` | 본인 알림함의 변경 신호를 받습니다. |
 | 관리자 조회 | `GET /api/notifications/admin` | 수신자 사번(`recipientEmployeeNumber`), 이벤트 종류(`type`), 읽음 여부(`read`)로 조회합니다. |
 
@@ -186,6 +186,8 @@ curl -fsS -H "Authorization: Bearer $ACCESS_TOKEN" \
 
 ### 개발 서버 배포 확인
 
+기존 DB는 배포 전에 [알림함 변경 스크립트](db/upgrade-inbox.sql)를 실행합니다. 관리자 목록용 인덱스를 만들고 직원별 마지막 변경 시각을 기록합니다. [적용 순서와 확인 방법](docs/notification-inbox.md#기존-db-적용-순서)을 참고합니다.
+
 [서비스 파이프라인](Jenkinsfile)은 배포 대상이 설정된 경우 `main` 빌드 성공 후 개발 서버에 배포합니다. [배포 검사](https://github.com/Hyundai-Autoever-4th-ERP/infra/blob/main/deploy/check-dev-api.sh)에서 알림 API 명세와 목록 조회(`GET /api/notifications?size=1`)를 확인합니다. 실패했다면 재실행 전에 [배포와 복구 절차](https://github.com/Hyundai-Autoever-4th-ERP/infra#배포와-복구)에서 마지막 로그에 해당하는 단계를 찾습니다.
 
 ## 모니터링과 장애 대응
@@ -194,7 +196,7 @@ curl -fsS -H "Authorization: Bearer $ACCESS_TOKEN" \
 
 1. [Outbox 현황](https://cog-monitor.duckdns.org/d/erp-outbox)에서 판매 대기·실패 건수를 봅니다. 판매 DB에서는 주문번호와 이벤트 종류 `SO_APPROVED`를 함께 조회합니다. 행이 없다면 주문 상태와 DB 트리거 경고를 확인합니다. 이벤트 기록에 실패해도 업무가 완료될 수 있습니다.
 2. `RETRY`나 `FAILED`이면 [전송 상태](https://cog-monitor.duckdns.org/d/erp-delivery)와 전송기 로그에서 실패 원인을 찾습니다. `SENT`이면 이벤트 ID와 요청자 사번으로 알림함 기록을 대조합니다.
-3. 목록에는 있는데 화면이 갱신되지 않으면 `ready`·`changed` 수신과 목록 재조회 여부를 확인합니다. 직원 API가 실패했다면 응답의 `X-Request-Id`로 [Gateway 로그](https://cog-monitor.duckdns.org/d/erp-logs)를 검색합니다.
+3. 목록에는 있는데 화면이 갱신되지 않으면 [변경 조회와 실시간 전송 지표](docs/notification-inbox.md#실시간-전송-지표)를 먼저 봅니다. 이어서 화면에서 `ready`·`changed`를 받고 목록을 다시 조회했는지 확인합니다. 직원 API가 실패했다면 응답의 `X-Request-Id`로 [Gateway 로그](https://cog-monitor.duckdns.org/d/erp-logs)를 검색합니다.
 
 [Grafana에서 승인 알림 추적하기](https://github.com/Hyundai-Autoever-4th-ERP/infra/wiki/grafana-prometheus#예시-3-주문은-승인됐는데-알림이-오지-않는다)
 

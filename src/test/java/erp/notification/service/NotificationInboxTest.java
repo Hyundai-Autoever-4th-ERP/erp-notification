@@ -18,6 +18,9 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -144,6 +147,42 @@ class NotificationInboxTest {
     }
 
     @Test
+    @Timeout(10)
+    void concurrentReadersSeeTheSameTimestampAndRetryDoesNotRewriteTheRow() throws Exception {
+        service.accept(event(employee, "concurrent"));
+        long id = service.list(employee, null, null, 0, 20, null).content().getFirst().id();
+        var start = new CountDownLatch(1);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var requests = IntStream.range(0, 8).mapToObj(i -> workers.submit(() -> {
+                start.await();
+                return service.markRead(id, employee).readAt();
+            })).toList();
+            start.countDown();
+            var first = requests.getFirst().get();
+            assertThat(first).isNotNull();
+            for (var request : requests) {
+                assertThat(request.get()).isEqualTo(first);
+            }
+            String row = "SELECT xmin::text FROM notifications WHERE id = ?";
+            var writtenBy = jdbc.queryForObject(row, String.class, id);
+            assertThat(service.markRead(id, employee).readAt()).isEqualTo(first);
+            assertThat(jdbc.queryForObject(row, String.class, id)).isEqualTo(writtenBy);
+        }
+        assertThat(version()).isEqualTo(2);
+        var foreign = request(INBOX + "/" + id + "/read", TestAccessTokens.issue(other, "HQ_STAFF", 60))
+                .method("PATCH", HttpRequest.BodyPublishers.noBody()).build();
+        assertThat(client.send(foreign, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void adminListingHasAnIndexForOrderingAcrossRecipients() {
+        String index = jdbc.queryForObject("SELECT pg_get_indexdef(indexrelid) FROM pg_index "
+                + "WHERE indexrelid = 'notifications_admin_order'::regclass AND indisvalid AND indisready",
+                String.class);
+        assertThat(index).contains("(created_at DESC, id DESC)");
+    }
+
+    @Test
     void streamRequiresEmployeeAccess() throws Exception {
         get(STREAM, null, 401);
         get(STREAM, TestAccessTokens.issue(employee, "BRANCH_STAFF", -1), 401);
@@ -152,7 +191,11 @@ class NotificationInboxTest {
 
     @Test
     @Timeout(15)
-    void streamSignalsOnlyOwnChangesAndClosesAtExpiry() throws Exception {
+    void streamSignalsOnlyOwnChangesAndClosesAtExpiry(@Autowired MeterRegistry metrics) throws Exception {
+        var sent = metrics.get("erp.sse.changed").tag("result", "success").counter();
+        var delay = metrics.get("erp.sse.change.delay").timer();
+        double sentBefore = sent.count();
+        long recordedBefore = delay.count();
         int existing = streams.subscriberCount();
         var active = stream(5);
         assertThat(active.statusCode()).isEqualTo(200);
@@ -176,6 +219,8 @@ class NotificationInboxTest {
             assertThat(iterator.next()).isEmpty();
             assertThat(iterator.hasNext()).isFalse();
         }
+        assertThat(sent.count()).isEqualTo(sentBefore + 1);
+        assertThat(delay.count()).isEqualTo(recordedBefore + 1);
         await().atMost(Duration.ofSeconds(2)).until(() -> streams.subscriberCount() == existing);
     }
 
