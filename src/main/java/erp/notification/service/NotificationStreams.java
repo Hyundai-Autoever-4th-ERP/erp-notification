@@ -2,14 +2,19 @@ package erp.notification.service;
 
 import erp.notification.exception.NotificationError;
 import erp.notification.repository.NotificationRepository;
+import erp.notification.repository.NotificationRepository.InboxVersion;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.server.ServerHttpResponse;
@@ -19,9 +24,15 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Service
 public class NotificationStreams {
-    private final Duration maxConnection;
-    private final MeterRegistry metrics;
     private static final Duration HEARTBEAT = Duration.ofSeconds(5);
+    private static final InboxVersion EMPTY = new InboxVersion(0L, null);
+    private final Duration maxConnection;
+    private final Counter opened;
+    private final Counter changedSuccess;
+    private final Counter changedFailure;
+    private final Counter pollFailures;
+    private final AtomicLong lastPoll = new AtomicLong();
+    private final Timer changeDelay;
     private final NotificationRepository repository;
     private final Set<Subscription> subscriptions = ConcurrentHashMap.newKeySet();
 
@@ -31,14 +42,23 @@ public class NotificationStreams {
             throw new IllegalArgumentException("notification.stream.seconds must be between 25 and 120");
         }
         this.maxConnection = Duration.ofSeconds(seconds);
-        this.metrics = metrics;
-        metrics.gauge("erp.sse.active", subscriptions, Set::size);
         this.repository = repository;
+        metrics.gauge("erp.sse.active", subscriptions, Set::size);
+        this.opened = metrics.counter("erp.sse.opened");
+        this.changedSuccess = metrics.counter("erp.sse.changed", "result", "success");
+        this.changedFailure = metrics.counter("erp.sse.changed", "result", "failure");
+        this.pollFailures = metrics.counter("erp.sse.poll.failures");
+        metrics.gauge("erp.sse.poll.last.success.timestamp.seconds", lastPoll);
+        this.changeDelay = Timer.builder("erp.sse.change.delay")
+                .description("Time from the most recent inbox version change to successful changed signal write")
+                .publishPercentileHistogram()
+                .maximumExpectedValue(Duration.ofMinutes(2))
+                .register(metrics);
     }
 
     public SseEmitter open(String employee, Instant expiresAt) {
         // 버전을 먼저 읽어야 초기 목록 동기화 중 들어온 변경도 다음 조회에서 감지한다.
-        long version = repository.inboxVersions(List.of(employee)).getOrDefault(employee, 0L);
+        long version = repository.inboxVersions(List.of(employee)).getOrDefault(employee, EMPTY).version();
         Instant now = Instant.now();
         long lifetime = Math.min(maxConnection.toMillis(), Duration.between(now, expiresAt).toMillis());
         if (lifetime < 1) {
@@ -59,7 +79,7 @@ public class NotificationStreams {
         try {
             emitter.send(SseEmitter.event().name("ready").data("sync"));
             subscriptions.add(subscription);
-            metrics.counter("erp.sse.opened").increment();
+            opened.increment();
         } catch (IOException failure) {
             emitter.completeWithError(failure);
         }
@@ -77,11 +97,18 @@ public class NotificationStreams {
             return;
         }
         var recipients = active.stream().map(s -> s.employee).collect(Collectors.toSet());
-        var versions = repository.inboxVersions(recipients);
+        Map<String, InboxVersion> versions;
+        try {
+            versions = repository.inboxVersions(recipients);
+            lastPoll.set(Instant.now().getEpochSecond());
+        } catch (RuntimeException failure) {
+            pollFailures.increment();
+            throw failure;
+        }
         int changed = 0;
         for (var subscription : active) {
-            long latest = versions.getOrDefault(subscription.employee, 0L);
-            long delay = latest == subscription.version ? 0 : changeDelayMillis(changed++);
+            InboxVersion latest = versions.getOrDefault(subscription.employee, EMPTY);
+            long delay = latest.version() == subscription.version ? 0 : changeDelayMillis(changed++);
             subscription.publish(latest, delay);
         }
     }
@@ -89,6 +116,21 @@ public class NotificationStreams {
     // 변경 직후 목록 재조회를 분산한다. 80개 초과 시 같은 시간대를 재사용해 예약 지연을 제한한다.
     static long changeDelayMillis(int index) {
         return (index / 4 % 20) * 10L;
+    }
+
+    void sendChanged(SseEmitter emitter, Instant changedAt) throws IOException {
+        try {
+            emitter.send(SseEmitter.event().name("changed").data("sync"));
+        } catch (IOException | IllegalStateException failure) {
+            changedFailure.increment();
+            throw failure;
+        }
+        Instant sentAt = Instant.now();
+        changedSuccess.increment();
+        // 변경 시각이 없거나 DB 시계가 서버보다 앞서 있으면 지연 시간으로 집계하지 않는다.
+        if (changedAt != null && !sentAt.isBefore(changedAt)) {
+            changeDelay.record(Duration.between(changedAt, sentAt));
+        }
     }
 
     private final class Subscription {
@@ -106,12 +148,12 @@ public class NotificationStreams {
             this.version = version;
         }
 
-        private void publish(long latest, long delay) {
+        private void publish(InboxVersion latest, long delay) {
             if (!Instant.now().isBefore(deadline)) {
                 close();
                 return;
             }
-            if (latest == version && Instant.now().isBefore(lastWrite.plus(HEARTBEAT))) {
+            if (latest.version() == version && Instant.now().isBefore(lastWrite.plus(HEARTBEAT))) {
                 return;
             }
             // 느린 연결의 쓰기 대기가 다른 직원의 알림과 다음 조회를 막지 않도록 한다.
@@ -120,7 +162,7 @@ public class NotificationStreams {
             }
         }
 
-        private void send(long latest, long delay) {
+        private void send(InboxVersion latest, long delay) {
             try {
                 if (delay > 0) {
                     Thread.sleep(delay);
@@ -129,9 +171,12 @@ public class NotificationStreams {
                     close();
                     return;
                 }
-                emitter.send(latest == version ? SseEmitter.event().comment("keepalive")
-                        : SseEmitter.event().name("changed").data("sync"));
-                version = latest;
+                if (latest.version() == version) {
+                    emitter.send(SseEmitter.event().comment("keepalive"));
+                } else {
+                    sendChanged(emitter, latest.changedAt());
+                    version = latest.version();
+                }
                 lastWrite = Instant.now();
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

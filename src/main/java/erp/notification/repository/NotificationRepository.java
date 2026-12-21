@@ -7,6 +7,7 @@ import erp.notification.dto.NotificationResponse;
 import erp.notification.exception.NotificationError;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -21,6 +22,8 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class NotificationRepository {
+    public record InboxVersion(long version, Instant changedAt) {}
+
     private final JdbcClient jdbc;
 
     public NotificationRepository(JdbcClient jdbc) {
@@ -60,11 +63,16 @@ public class NotificationRepository {
     }
 
     public Optional<NotificationResponse> markRead(long id, String employeeNumber) {
-        return jdbc.sql("""
-                UPDATE notifications SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
-                WHERE id = ? AND recipient_employee_number = ?
+        var updated = jdbc.sql("""
+                UPDATE notifications SET read_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+                WHERE id = ? AND recipient_employee_number = ? AND read_at IS NULL
                 RETURNING *
                 """).params(id, employeeNumber).query(this::map).optional();
+        // 동시 요청에서 먼저 읽은 트랜잭션이 커밋한 시각을 새 조회로 가져온다.
+        return updated.or(() -> jdbc.sql("""
+                SELECT * FROM notifications
+                WHERE id = ? AND recipient_employee_number = ? AND read_at IS NOT NULL
+                """).params(id, employeeNumber).query(this::map).optional());
     }
 
     public NotificationPage find(String employeeNumber, EventType type, Boolean read, int page, int size, Long cursor) {
@@ -102,15 +110,17 @@ public class NotificationRepository {
                 Math.ceilDiv(total, size), nextCursor);
     }
 
-    public Map<String, Long> inboxVersions(Collection<String> recipients) {
+    public Map<String, InboxVersion> inboxVersions(Collection<String> recipients) {
         return jdbc.sql("""
-                SELECT recipient_employee_number, version
+                SELECT recipient_employee_number, version, changed_at
                 FROM notification_inbox_versions
                 WHERE recipient_employee_number IN (:recipients)
                 """).param("recipients", recipients).query(rs -> {
-                    Map<String, Long> versions = new HashMap<>();
+                    Map<String, InboxVersion> versions = new HashMap<>();
                     while (rs.next()) {
-                        versions.put(rs.getString(1), rs.getLong(2));
+                        OffsetDateTime changedAt = rs.getObject("changed_at", OffsetDateTime.class);
+                        versions.put(rs.getString("recipient_employee_number"), new InboxVersion(
+                                rs.getLong("version"), changedAt == null ? null : changedAt.toInstant()));
                     }
                     return versions;
                 });

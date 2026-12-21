@@ -63,6 +63,7 @@ public class NotificationService {
         return notificationRepository.find(employeeNumber, type, read, page, size, cursor);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public NotificationResponse markRead(long id, String employeeNumber) {
         return notificationRepository.markRead(id, employeeNumber).orElseThrow(NotificationError::missing);
     }

@@ -53,4 +53,9 @@ CREATE INDEX bench_unread_order ON bench_notifications (recipient_employee_numbe
     WHERE read_at IS NULL;
 ANALYZE bench_notifications;
 SELECT pg_temp.measure_inbox('after-' || label, statement) FROM inbox_queries;
+-- 관리자 전체 조회는 사번 필터가 없으므로 앞의 두 인덱스만으로 최신순을 보장할 수 없다.
+SELECT pg_temp.measure_inbox('before-admin', 'SELECT * FROM bench_notifications ORDER BY created_at DESC, id DESC LIMIT 21');
+CREATE INDEX bench_admin_order ON bench_notifications (created_at DESC, id DESC);
+SELECT pg_temp.measure_inbox('after-admin', 'SELECT * FROM bench_notifications ORDER BY created_at DESC, id DESC LIMIT 21');
+SELECT pg_temp.measure_inbox('count-admin', 'SELECT count(*) FROM bench_notifications');
 ROLLBACK;
