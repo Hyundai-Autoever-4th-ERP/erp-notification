@@ -1,9 +1,8 @@
-package erp.notification;
+package erp.notification.service;
 
 import erp.notification.domain.EventType;
 import erp.notification.dto.NotificationEvent;
 import erp.notification.exception.NotificationError;
-import erp.notification.service.NotificationService;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
