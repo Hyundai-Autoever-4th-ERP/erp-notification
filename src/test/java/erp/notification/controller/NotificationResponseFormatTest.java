@@ -1,4 +1,4 @@
-package erp.notification;
+package erp.notification.controller;
 
 import erp.notification.config.LocalPublisherPeers;
 import erp.notification.config.TestAccessTokens;

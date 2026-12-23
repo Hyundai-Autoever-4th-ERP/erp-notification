@@ -6,7 +6,16 @@
 
 [ERP 화면](https://erp-frontend-pi-gray.vercel.app) · [통합 Swagger](https://cog-erp.duckdns.org/swagger-ui/index.html) · [알림 API 명세](https://cog-erp.duckdns.org/docs/notification) · [인프라 위키](https://github.com/Hyundai-Autoever-4th-ERP/infra/wiki)
 
-[API 사용 방법](#api와-실시간-알림-사용-방법) · [성능 비교](#알림-성능과-검증-결과) · [로컬 실행](#로컬-개발-환경) · [장애 확인](#모니터링과-장애-대응)
+[작업별 파일 위치](#작업별-파일-위치) · [API 사용 방법](#api와-실시간-알림-사용-방법) · [성능 비교](#알림-성능과-검증-결과) · [로컬 실행](#로컬-개발-환경) · [장애 확인](#모니터링과-장애-대응)
+
+## 작업별 파일 위치
+
+| 작업 | 구현 | 검증 |
+| --- | --- | --- |
+| 알림 API와 응답 형식 확인 | [컨트롤러](src/main/java/erp/notification/controller/NotificationController.java) · [Swagger 명세](src/main/java/erp/notification/controller/docs/NotificationApi.java) | [응답 형식과 접근 권한](src/test/java/erp/notification/controller/NotificationResponseFormatTest.java) |
+| 이벤트 접수와 중복 방지 | [알림 서비스](src/main/java/erp/notification/service/NotificationService.java) | [재전송과 읽음 처리](src/test/java/erp/notification/service/NotificationServiceTest.java) · [구매 발주 확정 시나리오](scripts/check-confirmed-order.py) |
+| 알림 목록 조회와 이어보기 | [조회 쿼리](src/main/java/erp/notification/repository/NotificationRepository.java) | [알림함 통합 테스트](src/test/java/erp/notification/service/NotificationInboxTest.java) · [조회 성능 비교](scripts/benchmark-inbox.sql) |
+| 실시간 알림 연결 | [SSE 연결과 변경 신호](src/main/java/erp/notification/service/NotificationStreams.java) | [연결 유지 시간](src/test/java/erp/notification/service/StreamLifetimeTest.java) · [전송 지표](src/test/java/erp/notification/service/NotificationStreamMetricsTest.java) |
 
 ## 주요 기능과 수신 대상
 
