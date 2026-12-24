@@ -26,6 +26,10 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class NotificationStreams {
     private static final Duration HEARTBEAT = Duration.ofSeconds(5);
     private static final InboxVersion EMPTY = new InboxVersion(0L, null);
+    private static final int CONNECTIONS_PER_BATCH = 4;
+    private static final int CHANGE_SLOTS = 20;
+    private static final long CHANGE_INTERVAL_MILLIS = 10L;
+
     private final Duration maxConnection;
     private final Counter opened;
     private final Counter changedSuccess;
@@ -113,9 +117,10 @@ public class NotificationStreams {
         }
     }
 
-    // 변경 직후 목록 재조회를 분산한다. 80개 초과 시 같은 시간대를 재사용해 예약 지연을 제한한다.
+    // 목록 재조회가 한꺼번에 몰리지 않도록 전송 시점을 나누고, 마지막 시간대 뒤에는 처음부터 재사용한다.
     static long changeDelayMillis(int index) {
-        return (index / 4 % 20) * 10L;
+        int batch = index / CONNECTIONS_PER_BATCH;
+        return (batch % CHANGE_SLOTS) * CHANGE_INTERVAL_MILLIS;
     }
 
     void sendChanged(SseEmitter emitter, Instant changedAt) throws IOException {

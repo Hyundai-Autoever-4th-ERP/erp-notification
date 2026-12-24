@@ -15,7 +15,7 @@
 | 알림 API와 응답 형식 확인 | [컨트롤러](src/main/java/erp/notification/controller/NotificationController.java) · [Swagger 명세](src/main/java/erp/notification/controller/docs/NotificationApi.java) | [응답 형식과 접근 권한](src/test/java/erp/notification/controller/NotificationResponseFormatTest.java) |
 | 이벤트 접수와 중복 방지 | [알림 서비스](src/main/java/erp/notification/service/NotificationService.java) | [재전송과 읽음 처리](src/test/java/erp/notification/service/NotificationServiceTest.java) · [구매 발주 확정 시나리오](scripts/check-confirmed-order.py) |
 | 알림 목록 조회와 이어보기 | [조회 쿼리](src/main/java/erp/notification/repository/NotificationRepository.java) | [알림함 통합 테스트](src/test/java/erp/notification/service/NotificationInboxTest.java) · [조회 성능 비교](scripts/benchmark-inbox.sql) |
-| 실시간 알림 연결 | [SSE 연결과 변경 신호](src/main/java/erp/notification/service/NotificationStreams.java) | [연결 유지 시간](src/test/java/erp/notification/service/StreamLifetimeTest.java) · [전송 지표](src/test/java/erp/notification/service/NotificationStreamMetricsTest.java) |
+| 실시간 알림 연결 | [SSE 연결과 변경 신호](src/main/java/erp/notification/service/NotificationStreams.java) | [연결 유지 시간과 신호 분산](src/test/java/erp/notification/service/StreamLifetimeTest.java) · [전송 지표](src/test/java/erp/notification/service/NotificationStreamMetricsTest.java) |
 
 ## 주요 기능과 수신 대상
 
@@ -134,6 +134,30 @@ curl --no-buffer -H "Authorization: Bearer $ACCESS_TOKEN" \
 
 ## 알림 성능과 검증 결과
 
+### 단체 알림 직후 목록 조회가 몰린 이유
+
+40명이 같은 알림을 받는 실험에서 **알림 저장 요청**을 동시에 처리하는 인원을 4명에서 2명, 1명으로 줄여도 최대 40건의 목록 조회가 겹쳤습니다. 저장이 끝난 뒤 각 화면이 같은 시점에 SSE `changed` 신호를 받고 목록을 다시 요청했기 때문입니다.
+
+저장 요청은 최대 4명씩 처리하고 DB 연결 풀은 최대 6개로 유지했습니다. 대신 **저장 후 변경 신호**를 연결 4개씩 10ms 간격으로 나눠 보냈습니다. [신호 분산 구현 PR](https://github.com/Hyundai-Autoever-4th-ERP/erp-notification/pull/30)
+
+| [AWS 250명 재측정](https://github.com/Hyundai-Autoever-4th-ERP/infra/wiki/business-load-test-results#알림-개선-후-aws-250명-재검증) | 분산 전 | 분산 후 |
+| --- | ---: | ---: |
+| 알림 목록 API p95 | 77.56ms | 32.39ms |
+| DB 연결 획득 시간 p95 | 31.40ms | 1.51ms |
+
+알림 목록 응답 시간은 p95 기준 **58.2%** 줄었습니다. 같은 시험에서 전체 업무 API p95는 33.61ms에서 35.53ms로 늘었습니다. 두 회차의 초기 주문 수와 업무량이 달라 전체 업무 API의 변화까지 신호 분산의 영향으로 단정하기 어렵습니다.
+
+<details>
+<summary>40개 연결 중 마지막 신호는 얼마나 늦게 보내나요?</summary>
+
+알림 서비스는 1초 간격으로 연결된 직원들의 알림함 변경 여부를 확인합니다. 같은 회차에 변경된 연결이 40개라면 첫 4개는 바로 보내고, 마지막 4개는 90ms 뒤에 보내도록 예약합니다. 실제 도착 시간은 서버와 네트워크 상태에 따라 달라집니다.
+
+81번째 연결부터는 첫 시간대를 다시 사용해 예약 지연을 최대 190ms로 제한합니다. 첫 연결의 `ready`와 연결 유지 신호에는 이 지연을 적용하지 않습니다. [실시간 연결 구현](src/main/java/erp/notification/service/NotificationStreams.java)
+
+</details>
+
+### 연결 유지 시간까지 변경한 최초·최종 버전 비교
+
 2026년 12월 21일 [AWS 교차 검증](https://github.com/Hyundai-Autoever-4th-ERP/infra/wiki/business-load-test-results)에서는 같은 환경에서 최초·최종 버전을 번갈아 세 번씩 실행했습니다. 매회 본사 50명과 지점 200명이 10분간 접속을 유지했습니다. p95는 요청의 95%가 이 시간 안에 끝났다는 뜻입니다. 표에는 각 버전의 세 회차 중앙값을 표시했습니다.
 
 | 측정 항목 | 최초 | 최종 | 감소율 |
@@ -142,15 +166,6 @@ curl --no-buffer -H "Authorization: Bearer $ACCESS_TOKEN" \
 | 10분간 알림 목록 조회 횟수 | 12,226건 | 7,462건 | 39.0% |
 
 알림 목록은 전체 업무 API와 별도로 집계했습니다. 최종 시험에서는 실시간 연결 시간을 25초에서 120초로 늘려 재접속에 따른 목록 조회를 줄이고, 단체 알림의 변경 신호를 나눠 보냈습니다. 두 변경을 함께 적용한 결과입니다.
-
-<details>
-<summary>여러 직원이 동시에 알림을 받으면 목록 요청이 어떻게 분산되나요?</summary>
-
-알림 서비스는 1초 간격으로 연결된 직원들의 알림함 변경 여부를 확인합니다. 같은 회차에 변경된 연결은 4개씩 묶어 10ms 간격으로 `changed`를 보냅니다. 40개 연결이라면 마지막 묶음에 90ms 지연을 둡니다.
-
-80개를 넘으면 시간대를 다시 사용해 예약 지연을 최대 190ms로 제한합니다. 실제 도착 시간은 서버와 네트워크 상태에 따라 달라집니다. 첫 연결의 `ready`와 연결 유지 신호는 지연시키지 않습니다. [실시간 연결 구현](src/main/java/erp/notification/service/NotificationStreams.java)
-
-</details>
 
 [개발 서버 통합·인수 테스트](https://github.com/Hyundai-Autoever-4th-ERP/infra/wiki/integration-acceptance-test)에서는 발송 기록 14건에 대해 지정한 수신자들의 알림 20건을 확인했습니다. 한 이벤트를 여러 직원에게 보내면 직원별로 알림이 한 건씩 생깁니다. 이 시험에서는 단체 알림 수신자를 자동으로 선정하는 조건까지 검증하지 않았습니다.
 
